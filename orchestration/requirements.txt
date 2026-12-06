@@ -2,3 +2,4 @@ apache-airflow-providers-amazon
 astropy>=6.0.0
 astroquery>=0.4.7
 pyarrow
+pandas
