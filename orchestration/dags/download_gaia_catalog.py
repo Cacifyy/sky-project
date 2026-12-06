@@ -1,20 +1,31 @@
 from datetime import datetime
+from os import getenv
 
 from airflow.providers.amazon.aws.hooks.s3 import S3Hook
 from airflow.sdk import dag, task
 
-# Download is capped per job so we retrieve stars within a magnitude range using tuples.
-BANDS = [(0, 6)]
+# split magnitudes into tuples to keep jobs short and retryable
+BANDS = [
+    (0, 6),
+    (6, 10.5),
+    (10.5, 11.5),
+    (11.5, 12),
+    (12, 12.5),
+    (12.5, 12.75),
+    (12.75, 13),
+]
 
 
 @dag(start_date=datetime(2026, 12, 1), schedule=None, catchup=False)
 def download_gaia_catalog():
 
-    @task
+    @task(max_active_tis_per_dagrun=4)  # Safely stays under 5 job limit
     def download_band(
-        band, ts_nodash=None
-    ):  # ts_nodash asks airflow to pass on a runtime timestamp
+        band,
+        ts_nodash=None,  # ts_nodash asks airflow to pass on a runtime timestamp
+    ):
         lo, hi = band
+        # Query is in ADQL (Astronomical Data Query Language)
         query = f"""
                 SELECT source_id, ra, dec, phot_g_mean_mag, bp_rp, parallax, pmra, pmdec, ref_epoch
                 FROM gaiadr3.gaia_source
@@ -23,7 +34,15 @@ def download_gaia_catalog():
                 """
         print(query)
 
+        gaia_user = getenv("GAIA_USER")
+        gaia_password = getenv("GAIA_PASSWORD")
+
         from astroquery.gaia import Gaia
+
+        Gaia.ROW_LIMIT = -1  # By default, Gaia limits to 50,000 rows
+        Gaia.login(
+            user=gaia_user, password=gaia_password
+        )  # Signing in allows for unlimited download size
 
         # _async for larger jobs (anything over 2000 rows)
         job = Gaia.launch_job_async(query)
