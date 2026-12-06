@@ -43,11 +43,15 @@ def download_gaia_catalog():
         Gaia.login(
             user=gaia_user, password=gaia_password
         )  # Signing in allows for unlimited download size
+        if not Gaia._TapPlus__isLoggedIn:
+            raise RuntimeError("Gaia login failed")
 
         # _async for larger jobs (anything over 2000 rows)
         job = Gaia.launch_job_async(query)
         results = job.get_results()
         print(f"g {lo}-{hi}: {len(results)} rows")
+
+        Gaia.logout()
 
         # Use BytesIO to avoid touching disk with temporary files. Temp files become necessary at ~1GB.
         from io import BytesIO
