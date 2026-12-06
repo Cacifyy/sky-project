@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 
-from airflow.decorators import dag, task
 from airflow.providers.amazon.aws.hooks.s3 import S3Hook
+from airflow.sdk import dag, task
 
 
 @dag(start_date=datetime(2026, 12, 1), schedule=None, catchup=False)
