@@ -22,7 +22,9 @@ BANDS = [
 @dag(start_date=datetime(2026, 12, 1), schedule=None, catchup=False)
 def download_gaia_catalog():
 
-    @task(max_active_tis_per_dagrun=4, retries=3, retry_delay=timedelta(minutes=2))  # Safely stays under 5 job limit
+    @task(
+        max_active_tis_per_dagrun=1, retries=3, retry_delay=timedelta(minutes=2)
+    )  # Safely stays under 5 job limit
     def download_band(
         band,
         ts_nodash=None,  # ts_nodash asks airflow to pass on a runtime timestamp
@@ -43,31 +45,36 @@ def download_gaia_catalog():
         from astroquery.gaia import Gaia
 
         Gaia.ROW_LIMIT = -1  # By default, Gaia limits to 50,000 rows
-        Gaia.login(
-            user=gaia_user, password=gaia_password
-        )  # Signing in allows for unlimited download size
-        if not Gaia._TapPlus__isLoggedIn:
-            raise RuntimeError("Gaia login failed")
+        # Try and Finally to prevent dag failure on Gaia logout
+        try:
+            Gaia.login(
+                user=gaia_user, password=gaia_password
+            )  # Signing in allows for unlimited download size
+            if not Gaia._TapPlus__isLoggedIn:
+                raise RuntimeError("Gaia login failed")
 
-        # _async for larger jobs (anything over 2000 rows)
-        job = Gaia.launch_job_async(query)
-        results = job.get_results()
-        print(f"g {lo}-{hi}: {len(results)} rows")
+            # _async for larger jobs (anything over 2000 rows)
+            job = Gaia.launch_job_async(query)
+            results = job.get_results()
+            print(f"g {lo}-{hi}: {len(results)} rows")
 
-        Gaia.logout()
+            # Use BytesIO to avoid touching disk with temporary files. Temp files become necessary at ~1GB.
+            from io import BytesIO
 
-        # Use BytesIO to avoid touching disk with temporary files. Temp files become necessary at ~1GB.
-        from io import BytesIO
-
-        buf = BytesIO()
-        results.to_pandas().to_parquet(buf, index=False)
-        S3Hook().load_bytes(
-            buf.getvalue(),
-            # _nodash is safer for AWS URLs
-            key=f"download/static/gaia_dr3/pulled_at={ts_nodash}/g_{lo}_{hi}.parquet",
-            bucket_name="skyview-948218213586-us-east-2-an",
-            replace=True,
-        )
+            buf = BytesIO()
+            results.to_pandas().to_parquet(buf, index=False)
+            S3Hook().load_bytes(
+                buf.getvalue(),
+                # _nodash is safer for AWS URLs
+                key=f"download/static/gaia_dr3/pulled_at={ts_nodash}/g_{lo}_{hi}.parquet",
+                bucket_name="skyview-948218213586-us-east-2-an",
+                replace=True,
+            )
+        finally:
+            try:
+                Gaia.logout()
+            except Exception as e:  # noqa: BLE001
+                print(f"logout failed, ignoring: {e}")
 
     download_band.expand(band=BANDS)
 
