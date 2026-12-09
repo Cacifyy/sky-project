@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 from os import getenv
 
 from airflow.providers.amazon.aws.hooks.s3 import S3Hook
@@ -8,9 +8,12 @@ from airflow.sdk import dag, task
 BANDS = [
     (0, 6),
     (6, 10.5),
-    (10.5, 11.5),
-    (11.5, 12),
-    (12, 12.5),
+    (10.5, 11),
+    (11, 11.5),
+    (11.5, 11.75),
+    (11.75, 12),
+    (12, 12.25),
+    (12.25, 12.5),
     (12.5, 12.75),
     (12.75, 13),
 ]
@@ -19,7 +22,7 @@ BANDS = [
 @dag(start_date=datetime(2026, 12, 1), schedule=None, catchup=False)
 def download_gaia_catalog():
 
-    @task(max_active_tis_per_dagrun=4)  # Safely stays under 5 job limit
+    @task(max_active_tis_per_dagrun=4, retries=3, retry_delay=timedelta(minutes=2))  # Safely stays under 5 job limit
     def download_band(
         band,
         ts_nodash=None,  # ts_nodash asks airflow to pass on a runtime timestamp
