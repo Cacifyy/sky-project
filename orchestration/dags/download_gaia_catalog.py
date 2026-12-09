@@ -23,7 +23,10 @@ BANDS = [
 def download_gaia_catalog():
 
     @task(
-        max_active_tis_per_dagrun=1, retries=3, retry_delay=timedelta(minutes=2)
+        # Limit to one job at a time due to sign in/out session issues brought by parallel downloads.
+        max_active_tis_per_dagrun=1,
+        retries=3,
+        retry_delay=timedelta(minutes=2),
     )  # Safely stays under 5 job limit
     def download_band(
         band,
